@@ -1,7 +1,7 @@
 # Background for processing Siemens protocols
 
 For the project's goals, supported workflows and current limitations, start with
-the [README](README.md#goals-and-current-capabilities).
+the [README](docs/overview.md#goals-and-current-capabilities).
 
 ## Stored parameters and UI controls
 
