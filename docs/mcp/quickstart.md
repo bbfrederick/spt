@@ -93,8 +93,12 @@ other ways to configure a local stdio server.
 
 ### Claude Desktop or a client that accepts mcpServers JSON
 
-In Claude Desktop, open **Settings → Developer → Edit Config**. Add the
-following entry to `mcpServers`, keeping existing entries, then restart the client.
+In Claude Desktop, open **Settings → Desktop app** and click **Manage** next
+to **Extensions**. Under **Local MCP servers**, click **Edit config**.
+In the older settings layout, use **Settings → Developer → Edit Config**.
+
+Add the following entry to `mcpServers`, keeping existing entries, then restart
+the client.
 
 ~~~json
 {
@@ -109,8 +113,8 @@ following entry to `mcpServers`, keeping existing entries, then restart the clie
 
 On Windows use forward slashes in JSON, for example
 "C:/work/protoparser/.venv/Scripts/spt.exe".
-See the [MCP guide to connecting local servers](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers)
-for the configuration and connection indicators.
+See the [Claude Desktop help guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
+for connection status and troubleshooting.
 
 ## 4. Ask your first question
 
