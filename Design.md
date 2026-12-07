@@ -253,8 +253,8 @@ folder layout below also gives the test harness a ground-truth label per file.
       xa30.py
       xa60.py
     skills/             # agent skills shipped as package data; `spt skill install`
-      siemens-protocol/SKILL.md      # using the spt command line
-      siemens-protocol-mcp/SKILL.md  # driving the `spt mcp` server's tools
+      spt/SKILL.md      # using the spt command line
+      spt-mcp/SKILL.md  # driving the `spt mcp` server's tools
   examples/
     VB17A/*.pdf
     VE11C/*.pdf
@@ -351,8 +351,8 @@ refreshes it, and a copy someone edited is refused rather than overwritten
 unless `--force` is given. Links inside them are absolute, because an
 installed copy has no repository around it.
 
-`siemens-protocol` describes when to reach for the tool (any Siemens protocol
-PDF or archive) and how to call the CLI. `siemens-protocol-mcp` is its
+`spt` describes when to reach for the tool (any Siemens protocol
+PDF or archive) and how to call the CLI. `spt-mcp` is its
 counterpart for the MCP server: the tools document their own arguments, so the skill covers what a
 schema cannot -- the order to call them in, that results are paged windows,
 that a printout and an archive answer different questions, and that a writer

@@ -196,7 +196,7 @@ jobs:
       - name: The wheel must carry the agent skills
         shell: bash
         run: |
-          for skill in siemens-protocol siemens-protocol-mcp; do
+          for skill in spt spt-mcp; do
             unzip -l dist/*.whl | grep -q "siemens_protocol/skills/$skill/SKILL.md" \
               || { echo "::error::wheel is missing the $skill skill"; exit 1; }
           done

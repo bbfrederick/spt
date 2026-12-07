@@ -73,7 +73,7 @@ Replace the example paths below with the absolute paths from steps 1 and 2.
 Run the command from the project where you plan to use the server.
 
 ~~~sh
-claude mcp add --transport stdio siemens-protocol -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
+claude mcp add --transport stdio spt -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
 claude mcp list
 ~~~
 
@@ -83,7 +83,7 @@ Use `/mcp` inside Claude Code to check the connection. See the
 ### Codex CLI
 
 ~~~sh
-codex mcp add siemens-protocol -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
+codex mcp add spt -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
 codex mcp list
 ~~~
 
@@ -103,7 +103,7 @@ the client.
 ~~~json
 {
   "mcpServers": {
-    "siemens-protocol": {
+    "spt": {
       "command": "/path/to/spt/.venv/bin/spt",
       "args": ["mcp", "--root", "examples=/path/to/spt/examples/XA60"]
     }
@@ -118,7 +118,7 @@ for connection status and troubleshooting.
 
 ## 4. Ask your first question
 
-> Use the siemens-protocol MCP server to list the protocol files it can see in
+> Use the spt MCP server to list the protocol files it can see in
 > the examples root. Is `Potpourri_P1.exar1` available?
 
 The assistant should call `list_inputs` and find the file. If a client asks for
