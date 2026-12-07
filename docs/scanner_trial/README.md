@@ -4,7 +4,7 @@ The project aims to write scanner-usable XA60 archives by copying existing
 protocols and applying characterized UI edits. This first trial tests the
 edit-session graph copier, a pause, a mapped TR edit, twelve copy references,
 and the scout's preserved add-in configuration. It addresses the scanner-testing
-priority in [TODO.md](https://github.com/bbfrederick/protoparser/blob/main/TODO.md).
+priority in [TODO.md](https://github.com/bbfrederick/spt/blob/main/TODO.md).
 
 **Current status: no hardware result is recorded for this trial.** Existing
 scanner-return fixtures test comparison behavior; they do not establish acceptance

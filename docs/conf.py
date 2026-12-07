@@ -1,4 +1,4 @@
-project = "siemens-protocol"
+project = "spt"
 
 extensions = ["myst_parser"]
 myst_heading_anchors = 4

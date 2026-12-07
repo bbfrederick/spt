@@ -10,8 +10,8 @@ The client starts and stops the server as needed.
 Clone the repository and create a virtual environment in it.
 
 ~~~sh
-git clone https://github.com/bbfrederick/protoparser.git
-cd protoparser
+git clone https://github.com/bbfrederick/spt.git
+cd spt
 ~~~
 
 On macOS or Linux:
@@ -33,8 +33,8 @@ py -m venv .venv
 If your shell selects a Python version outside the supported range, create the
 environment with a specific version such as python3.13 or py -3.13.
 Keep the absolute path to the installed executable. It ends in
-protoparser/.venv/bin/spt on macOS and Linux or
-protoparser\.venv\Scripts\spt.exe on Windows.
+spt/.venv/bin/spt on macOS and Linux or
+spt\.venv\Scripts\spt.exe on Windows.
 
 ## 2. Choose an input folder
 
@@ -73,7 +73,7 @@ Replace the example paths below with the absolute paths from steps 1 and 2.
 Run the command from the project where you plan to use the server.
 
 ~~~sh
-claude mcp add --transport stdio siemens-protocol -- "/path/to/protoparser/.venv/bin/spt" mcp --root "examples=/path/to/protoparser/examples/XA60"
+claude mcp add --transport stdio siemens-protocol -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
 claude mcp list
 ~~~
 
@@ -83,7 +83,7 @@ Use `/mcp` inside Claude Code to check the connection. See the
 ### Codex CLI
 
 ~~~sh
-codex mcp add siemens-protocol -- "/path/to/protoparser/.venv/bin/spt" mcp --root "examples=/path/to/protoparser/examples/XA60"
+codex mcp add siemens-protocol -- "/path/to/spt/.venv/bin/spt" mcp --root "examples=/path/to/spt/examples/XA60"
 codex mcp list
 ~~~
 
@@ -104,15 +104,15 @@ the client.
 {
   "mcpServers": {
     "siemens-protocol": {
-      "command": "/path/to/protoparser/.venv/bin/spt",
-      "args": ["mcp", "--root", "examples=/path/to/protoparser/examples/XA60"]
+      "command": "/path/to/spt/.venv/bin/spt",
+      "args": ["mcp", "--root", "examples=/path/to/spt/examples/XA60"]
     }
   }
 }
 ~~~
 
 On Windows use forward slashes in JSON, for example
-"C:/work/protoparser/.venv/Scripts/spt.exe".
+"C:/work/spt/.venv/Scripts/spt.exe".
 See the [Claude Desktop help guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
 for connection status and troubleshooting.
 

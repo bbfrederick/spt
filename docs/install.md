@@ -24,7 +24,8 @@ py -m venv .venv
 pip install -e .
 ```
 
-Three names describe this one project, and they are deliberately different:
+The project is called spt. Use these names when running the CLI, installing
+the Python distribution, or importing the library:
 
 | | Name | Where it appears |
 | --- | --- | --- |

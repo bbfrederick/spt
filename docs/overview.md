@@ -60,5 +60,5 @@ Start with [searching](cli/search.md), the
 [glossary](cli/glossary.md), [editing](cli/edit.md),
 or [validation](cli/validation.md). The
 [XA60 scanner trial](scanner_trial/README.md) explains how to collect hardware
-evidence. [TODO.md](https://github.com/bbfrederick/protoparser/blob/main/TODO.md) tracks the remaining work, and
-[Design.md](https://github.com/bbfrederick/protoparser/blob/main/Design.md) describes the architecture and PDF parser design.
+evidence. [TODO.md](https://github.com/bbfrederick/spt/blob/main/TODO.md) tracks the remaining work, and
+[Design.md](https://github.com/bbfrederick/spt/blob/main/Design.md) describes the architecture and PDF parser design.

@@ -54,8 +54,8 @@ ENV PATH="/root/.local/bin:$PATH" \
 # install uv to make installations faster
 RUN pip install uv
 
-# Copy protoparser into container
-COPY . /src/protoparser
+# Copy spt into container
+COPY . /src/spt
 
 # The version comes from the git tag, but .git is excluded from the build
 # context (it is 5 MB of history the image has no use for), so setuptools-scm
@@ -67,9 +67,9 @@ ENV SETUPTOOLS_SCM_PRETEND_VERSION_FOR_SIEMENS_PROTOCOL=${VERSION}
 # Install the package with the OCR extra. tesseract-ocr above is the native
 # binary; the extra is the Python side (pytesseract, pillow). Both are needed
 # for --ocr always, and neither implies the other.
-RUN cd /src/protoparser && \
+RUN cd /src/spt && \
     uv tool install ".[ocr]"
-RUN chmod -R a+r /src/protoparser
+RUN chmod -R a+r /src/spt
 
 # clean up
 RUN pip cache purge
@@ -83,9 +83,9 @@ ARG BUILD_DATE
 ARG VCS_REF
 
 LABEL org.label-schema.build-date=$BUILD_DATE \
-      org.label-schema.name="protoparser" \
+      org.label-schema.name="spt" \
       org.label-schema.description="Tools for manipulating Siemens PDF MR protocol files" \
       org.label-schema.url="http://nirs-fmri.net" \
       org.label-schema.vcs-ref=$VCS_REF \
-      org.label-schema.vcs-url="https://github.com/bbfrederick/protoparser" \
+      org.label-schema.vcs-url="https://github.com/bbfrederick/spt" \
       org.label-schema.version=$VERSION

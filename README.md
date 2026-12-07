@@ -1,4 +1,4 @@
-# siemens-protocol
+# spt
 
 [![Read the Docs](https://app.readthedocs.org/projects/protoparser/badge/?version=latest)](https://protoparser.readthedocs.io/en/latest/)
 

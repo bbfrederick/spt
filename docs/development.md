@@ -252,5 +252,5 @@ since title detection leans on geometry the raster round trip perturbs.
 The main remaining work is broader parameter bounds/dependency validation,
 scanner trials of copied and assembled protocols, more characterized UI mappings,
 release-aware glossary support, runtime copy-link characterization, and genuine
-VE11C/XA30 archive fixtures. See [TODO.md](https://github.com/bbfrederick/protoparser/blob/main/TODO.md) for the current priorities and
+VE11C/XA30 archive fixtures. See [TODO.md](https://github.com/bbfrederick/spt/blob/main/TODO.md) for the current priorities and
 the distinction between implemented features and outstanding validation.

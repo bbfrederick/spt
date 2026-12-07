@@ -1,6 +1,6 @@
 #!/bin/bash
 
-DATADIR=/Users/frederic/code/protoparser
+DATADIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 
 MYIPADDRESS=$(ifconfig en0 | grep 'inet ' | awk '{print $2}')
 VERSION=latest

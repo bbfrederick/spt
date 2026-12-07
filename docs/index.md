@@ -1,4 +1,4 @@
-# siemens-protocol
+# spt
 
 Inspect, search, and compare Siemens MR protocol exports. The package reads
 PDF printouts and `.exar1` archives and can prepare edited XA60 archive candidates
