@@ -596,6 +596,53 @@ def _matches_hierarchy(query: Query, context: Mapping[str, Any]) -> bool:
     return True
 
 
+#: Query selectors answered by a scan's sequence identity rather than its path.
+IDENTITY_SELECTORS = ("sequence", "family", "vendor")
+
+
+def _identity(scan: Mapping) -> dict[str, str]:
+    """A scan's sequence binary, family and vendor.
+
+    Parameters
+    ----------
+    scan : Mapping
+        Normalized scan; its ``provenance`` is used when present and
+        computed from the shipped catalog otherwise.
+
+    Returns
+    -------
+    dict of str to str
+        ``sequence``, ``family`` and ``vendor``, each possibly empty.
+    """
+    provenance = scan.get("provenance") or identify(scan, default_catalog()).to_dict()
+    return {
+        "sequence": scan.get("header", {}).get("sequence", ""),
+        "family": provenance.get("family", ""),
+        "vendor": provenance.get("vendor", ""),
+    }
+
+
+def _matches_identity(query: Query, identity: Mapping[str, Any]) -> bool:
+    """Whether every sequence-identity selector of a query matches.
+
+    Parameters
+    ----------
+    query : Query
+        Selectors, with case-insensitive literals or regexes.
+    identity : Mapping of str to Any
+        ``sequence``, ``family`` and ``vendor``, as :func:`_identity` gives.
+
+    Returns
+    -------
+    bool
+        ``True`` when no identity selector is set or all of them match.
+    """
+    return all(
+        not getattr(query, key) or _pattern(getattr(query, key), str(identity[key] or ""))
+        for key in IDENTITY_SELECTORS
+    )
+
+
 @dataclass
 class QueryReport:
     """Results plus explicit counts for nonmatches, unknowns and failed inputs."""
@@ -669,16 +716,8 @@ def search(
             context["scan_index"] = scan.get("index", position)
             if not _matches_hierarchy(query, context):
                 continue
-            provenance = scan.get("provenance") or identify(scan, default_catalog()).to_dict()
-            context.update(
-                sequence=scan.get("header", {}).get("sequence", ""),
-                family=provenance.get("family", ""),
-                vendor=provenance.get("vendor", ""),
-            )
-            if any(
-                getattr(query, key) and not _pattern(getattr(query, key), str(context[key] or ""))
-                for key in ("sequence", "family", "vendor")
-            ):
+            context.update(_identity(scan))
+            if not _matches_identity(query, context):
                 continue
             report.candidates += 1
             evidence: dict = {}
@@ -688,6 +727,72 @@ def search(
                 report.matches.append({**context, "matched": matched, "parameters": evidence})
     report.warnings = list(dict.fromkeys(report.warnings))
     return report
+
+
+def _skeleton(source: str, program: str, folder: list[str], steps: list) -> dict:
+    """A program's scan identities, without decoding any parameter.
+
+    Parameters
+    ----------
+    source : str
+        Path reported as the document's origin.
+    program : str
+        Program (protocol) name.
+    folder : list of str
+        The program's folder path components.
+    steps : list
+        Its steps that run a protocol, in running order.
+
+    Returns
+    -------
+    dict
+        A normalized document whose scans carry index, name and escaped path.
+    """
+    return {
+        "source_file": source,
+        "program": program,
+        "scans": [
+            {"index": index, "name": step.name, "path": paths.join([*folder, step.name])}
+            for index, step in enumerate(steps)
+        ],
+    }
+
+
+def _candidates(query: Query, skeleton: dict, steps: list) -> set[int]:
+    """Scan positions a query may select, judged before any parameter is decoded.
+
+    Hierarchy is read off the skeleton. A scan surviving it gets the identity
+    that :func:`search` would compute -- the binary alone when only
+    ``sequence`` is asked, the catalog provenance from the reconstructed cards
+    when ``family`` or ``vendor`` is -- written onto its skeleton entry, so a
+    skipped scan carries exactly the facts it was rejected on.
+
+    Parameters
+    ----------
+    query : Query
+        Selectors; ``where`` is not evaluated here.
+    skeleton : dict
+        From :func:`_skeleton`; its scan entries are updated in place.
+    steps : list
+        The program's protocol-running steps, aligned with the skeleton.
+
+    Returns
+    -------
+    set of int
+        Positions whose hierarchy and identity both match.
+    """
+    wanted = {key for key in IDENTITY_SELECTORS if getattr(query, key)}
+    candidates = set()
+    for index, (scan, step) in enumerate(zip(skeleton["scans"], steps)):
+        if not _matches_hierarchy(query, _context(skeleton, scan)):
+            continue
+        if wanted - {"sequence"}:
+            scan.update(archive_view.identity_of(step, index))
+        elif wanted:
+            scan["header"] = archive_view.header_of(step)
+        if not wanted or _matches_identity(query, _identity(scan)):
+            candidates.add(index)
+    return candidates
 
 
 def load_protocols(
@@ -702,9 +807,10 @@ def load_protocols(
     release : str, optional
         PDF release profile; auto detects it from the document.
     query : Query or None, optional
-        Skip archive parameter decoding for programs rejected by hierarchy
-        selectors. Rejected programs retain scan identities for counting;
-        pass these documents to :func:`search` with the same query.
+        Skip archive parameter decoding for each scan its hierarchy or
+        sequence-identity selectors reject. Skipped scans retain the
+        identity they were judged on, for counting; pass these documents to
+        :func:`search` with the same query.
 
     Returns
     -------
@@ -719,29 +825,23 @@ def load_protocols(
         parents = archive.directory_parents if query is not None else None
         for program in archive.programs:
             steps = [s for s in program.steps if s.runs_a_protocol]
+            skeleton, decode = None, None
             if query is not None:
                 folder = archive.path_of(program.instance, parents)
-                document = {
-                    "source_file": source,
-                    "program": program.name,
-                    "scans": [
-                        {
-                            "index": index,
-                            "name": step.name,
-                            "path": paths.join([*folder, step.name]),
-                        }
-                        for index, step in enumerate(steps)
-                    ],
-                }
-                if not any(
-                    _matches_hierarchy(query, _context(document, scan))
-                    for scan in document["scans"]
-                ):
-                    documents.append(document)
+                skeleton = _skeleton(source, program.name, folder, steps)
+                decode = _candidates(query, skeleton, steps)
+                if not decode:
+                    documents.append(skeleton)
                     continue
-            document = archive_view.as_protocol(archive, program, source)
-            for scan, step in zip(document["scans"], steps):
-                scan["raw_parameters"] = ascconv_table(step.protocol.xprotocol)
+            document = archive_view.as_protocol(archive, program, source, decode=decode)
+            for index, step in enumerate(steps):
+                if decode is None or index in decode:
+                    document["scans"][index]["raw_parameters"] = ascconv_table(
+                        step.protocol.xprotocol
+                    )
+                else:
+                    # The entry the prefilter judged, so search re-reaches its verdict.
+                    document["scans"][index] = skeleton["scans"][index]
             documents.append(document)
         return documents
     if path.suffix.lower() == ".pdf":

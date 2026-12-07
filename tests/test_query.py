@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 import pytest
 
 from conftest import find_example, find_exar
+from siemens_protocol.analysis import archive_view
 from siemens_protocol.analysis.query import (
     All,
     AnyOf,
@@ -432,7 +433,7 @@ def test_archive_hierarchy_filters_skip_unrelated_parameter_decoding(
         """
         return list(node)
 
-    def as_protocol(archive: Any, program: Any, source: str) -> dict:
+    def as_protocol(archive: Any, program: Any, source: str, decode: Any = None) -> dict:
         """Fail if a rejected program reaches parameter decoding.
 
         Parameters
@@ -443,6 +444,8 @@ def test_archive_hierarchy_filters_skip_unrelated_parameter_decoding(
             Program to decode.
         source : str
             Input source path.
+        decode : Any, optional
+            Scan positions to decode; the fixture's one scan is always among them.
 
         Returns
         -------
@@ -717,6 +720,67 @@ def test_every_program_of_a_real_archive_is_searchable() -> None:
     assert not report.errors
     assert report.scanned == sum(s.runs_a_protocol for p in archive.programs for s in p.steps)
     assert {m["protocol"] for m in report.matches} == {p.name for p in archive.programs}
+
+
+@pytest.mark.parametrize(
+    "selectors",
+    [
+        {"sequence": "re:^cmrr_mbep2d"},
+        {"vendor": "re:MGH"},
+        {"family": "re:vNav", "scan": "re:T1w"},
+    ],
+    ids=["sequence", "vendor-from-cards", "family-and-scan"],
+)
+def test_archive_identity_filters_decode_only_candidate_scans(
+    monkeypatch: pytest.MonkeyPatch, selectors: dict[str, str]
+) -> None:
+    """Skip a scan's parameter decoding when its sequence identity cannot match.
+
+    The vendor case is the one a Preview-only identity gets wrong: the MGH
+    navigators are named by labels on their *reconstructed cards*, so a
+    filter that skipped the cards would silently drop every one of them.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Counts calls to the expensive per-scan decode.
+    selectors : dict of str to str
+        Identity (and optionally hierarchy) filters.
+
+    Returns
+    -------
+    None
+    """
+    source = find_exar("Frederick_P2.exar1")
+    query = Query(**selectors, where=Predicate("TR", ">", "0 ms"))
+    expected = search(load_protocols(source), query)
+    assert expected.candidates, "the selection must exercise real candidates"
+    decoded = []
+    real = archive_view.unlabelled_ascconv
+
+    def counting(protocol: Any, preview: Any) -> Any:
+        """Record one full decode and delegate to the real routine.
+
+        Parameters
+        ----------
+        protocol : Any
+            The protocol being decoded.
+        preview : Any
+            Its legible Preview map.
+
+        Returns
+        -------
+        Any
+            What the real routine returns.
+        """
+        decoded.append(protocol)
+        return real(protocol, preview)
+
+    monkeypatch.setattr(archive_view, "unlabelled_ascconv", counting)
+    actual = search_files([source], query)
+    assert actual.to_dict() == {**expected.to_dict(), "errors": []}
+    assert actual.scanned == expected.scanned
+    assert len(decoded) == expected.candidates
 
 
 def test_mixed_pdf_and_archive_search_and_source_names() -> None:
