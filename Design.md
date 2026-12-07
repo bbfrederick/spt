@@ -10,7 +10,7 @@ characterized UI edits. XA60 is the writing target. PDF profiles support VB17A,
 VE11C, XA30 and XA60; representative older-release archive coverage remains work
 to be done.
 
-The [README](README.md#goals-and-current-capabilities) describes current
+The [README](docs/overview.md#goals-and-current-capabilities) describes current
 capabilities and limitations, [TODO.md](TODO.md) tracks outstanding work, and the
 [scanner trial guide](docs/scanner_trial/README.md) describes hardware validation.
 The sections below the architecture overview retain the PDF parser design; they

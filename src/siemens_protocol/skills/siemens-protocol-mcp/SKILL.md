@@ -13,7 +13,7 @@ exports edited XA60 archives. Its tools may appear prefixed, e.g.
 needs to register the server with their client -- for Claude Code,
 `claude mcp add siemens-protocol -- spt mcp --root NAME=DIR` (add
 `--output-dir DIR` to allow edits); the
-[README](https://github.com/bbfrederick/protoparser/blob/main/README.md#local-mcp-server)
+[MCP quickstart](https://github.com/bbfrederick/protoparser/blob/main/docs/mcp/quickstart.md)
 covers other clients. For shell use of the same package, the
 `siemens-protocol` skill covers the `spt` command line.
 

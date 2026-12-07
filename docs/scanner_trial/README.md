@@ -4,14 +4,14 @@ The project aims to write scanner-usable XA60 archives by copying existing
 protocols and applying characterized UI edits. This first trial tests the
 edit-session graph copier, a pause, a mapped TR edit, twelve copy references,
 and the scout's preserved add-in configuration. It addresses the scanner-testing
-priority in [TODO.md](../../TODO.md).
+priority in [TODO.md](https://github.com/bbfrederick/protoparser/blob/main/TODO.md).
 
 **Current status: no hardware result is recorded for this trial.** Existing
 scanner-return fixtures test comparison behavior; they do not establish acceptance
 of this archive. Offline checks cover characterized semantics, not every sequence
 dependency or hardware limit. ASCCONV is authoritative; calculated variables are
 preserved, and Preview regeneration is inspected separately. See the
-[project limitations](../../README.md#current-limitations-and-editing-policy).
+[project limitations](../overview.md#current-limitations-and-editing-policy).
 
 The tool does not operate the scanner. This trial establishes evidence for its
 specific source protocols and installed sequence versions. Mixed-donor assembly

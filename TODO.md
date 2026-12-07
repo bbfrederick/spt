@@ -1,7 +1,7 @@
 # Remaining project work
 
 The goals and current limitations are summarized at the beginning of the
-[README](README.md#goals-and-current-capabilities). This list distinguishes
+[README](docs/overview.md#goals-and-current-capabilities). This list distinguishes
 implemented workflows from the evidence still needed to meet those goals.
 
 ## Priorities
