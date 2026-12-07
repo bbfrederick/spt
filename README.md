@@ -1,13 +1,17 @@
 # siemens-protocol
 
+[![Read the Docs](https://app.readthedocs.org/projects/protoparser/badge/?version=latest)](https://protoparser.readthedocs.io/en/latest/)
+
 Inspect, search, compare, and prepare edits to Siemens MR protocols. The package
 reads PDF printouts and `.exar1` archives. Its local MCP server lets an AI assistant
 answer natural-language questions about protocol exports in folders you choose.
 
 ## Start here
 
-- [Connect an AI assistant](docs/mcp/quickstart.md) and query a bundled sample
-  in Claude Code, Claude Desktop, or Codex CLI.
+**[MCP quickstart](https://protoparser.readthedocs.io/en/latest/mcp/quickstart.html)**
+walks you through connecting Claude Code, Claude Desktop, or Codex CLI
+and querying a bundled sample.
+
 - [Install the CLI](docs/install.md) to work directly with spt or launch its
   [browser interface](docs/cli/gui.md).
 - [Browse the documentation](docs/index.md) for workflows, reference, and
