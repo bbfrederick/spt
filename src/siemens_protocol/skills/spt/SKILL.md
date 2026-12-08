@@ -1,5 +1,5 @@
 ---
-name: siemens-protocol
+name: spt
 description: Inspect, query and compare Siemens MR protocol PDF and exar1 exports, discover sequence parameters, and review characterized XA60 archive edits. Use for protocol inventories, parameter searches, comparisons, assembly and scanner-return checks; preserve internal calculated variables and distinguish offline validation from scanner evidence.
 ---
 

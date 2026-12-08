@@ -1,21 +1,21 @@
 ---
-name: siemens-protocol-mcp
-description: Drive the siemens-protocol MCP server (tools list_inputs, inspect_archive, inspect_protocol, search_scans, lookup_glossary, compare_protocols, compare_archives, check_protocol, validate_archive, compare_scanner_return, inspect_diffusion, review_archive_change, inspect_review, export_archive) to read, search, compare and edit Siemens MR protocols from PDF printouts and XA .exar1 archives. Use this whenever those tools are available and the user asks anything about a Siemens scanner protocol, scan parameters (TR, TE, FOV, slice thickness, multiband, PAT), what changed between two protocol exports, which scans use a sequence, a protocol rebuild after a software upgrade, or making an edited .exar1 to load on the scanner -- even if they never mention MCP.
+name: spt-mcp
+description: Drive the spt MCP server (tools list_inputs, inspect_archive, inspect_protocol, search_scans, lookup_glossary, compare_protocols, compare_archives, check_protocol, validate_archive, compare_scanner_return, inspect_diffusion, review_archive_change, inspect_review, export_archive) to read, search, compare and edit Siemens MR protocols from PDF printouts and XA .exar1 archives. Use this whenever those tools are available and the user asks anything about a Siemens scanner protocol, scan parameters (TR, TE, FOV, slice thickness, multiband, PAT), what changed between two protocol exports, which scans use a sequence, a protocol rebuild after a software upgrade, or making an edited .exar1 to load on the scanner -- even if they never mention MCP.
 ---
 
-# Using the siemens-protocol MCP server
+# Using the spt MCP server
 
 The server reads Siemens MR protocol exports -- PDF printouts (VB17A, VE11C,
 XA30, XA60) and XA `.exar1` archives -- from directories the operator exposed
 as named *roots*, and, if an output directory was configured, stages and
 exports edited XA60 archives. Its tools may appear prefixed, e.g.
-`mcp__siemens-protocol__inspect_archive`. If none are connected, the user
+`mcp__spt__inspect_archive`. If none are connected, the user
 needs to register the server with their client -- for Claude Code,
-`claude mcp add siemens-protocol -- spt mcp --root NAME=DIR` (add
+`claude mcp add spt -- spt mcp --root NAME=DIR` (add
 `--output-dir DIR` to allow edits); the
 [MCP quickstart](https://github.com/bbfrederick/spt/blob/main/docs/mcp/quickstart.md)
 covers other clients. For shell use of the same package, the
-`siemens-protocol` skill covers the `spt` command line.
+`spt` skill covers the `spt` command line.
 
 The tools describe their own arguments; this skill is about using them in the
 right order, reading results correctly, and not over-claiming.

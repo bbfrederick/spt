@@ -879,7 +879,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="install the Claude skills that ship with this package",
         description=(
             "The package ships agent skills describing how to use it: "
-            "siemens-protocol for the spt command line and siemens-protocol-mcp "
+            "spt for the spt command line and spt-mcp "
             "for the spt mcp server. Installing copies them where Claude Code "
             "looks for skills, so they match the installed version. Run it "
             "again after upgrading."

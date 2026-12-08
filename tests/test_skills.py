@@ -34,7 +34,7 @@ def _frontmatter(name: str) -> dict[str, str]:
 
 
 def test_both_skills_ship() -> None:
-    assert skills.available() == ["siemens-protocol", "siemens-protocol-mcp"]
+    assert skills.available() == ["spt", "spt-mcp"]
 
 
 @pytest.mark.parametrize("name", skills.available())
@@ -66,51 +66,49 @@ def test_the_mcp_skill_names_every_tool_the_server_offers(tmp_path: Path) -> Non
     (tmp_path / "stage").mkdir()
     server = mcp_server.create_server({"data": tmp_path}, tmp_path / "out", tmp_path / "stage")
     tools = {tool.name for tool in anyio.run(server.list_tools)}
-    text = skills.files("siemens-protocol-mcp")[skills.ENTRY].decode("utf-8")
+    text = skills.files("spt-mcp")[skills.ENTRY].decode("utf-8")
     assert len(tools) >= 15
     assert (
         sorted(
             tool
             for tool in tools
-            if f"`{tool}`" not in text and tool not in skills.description("siemens-protocol-mcp")
+            if f"`{tool}`" not in text and tool not in skills.description("spt-mcp")
         )
         == []
     )
 
 
 def test_install_then_reinstall_writes_once(tmp_path: Path) -> None:
-    first = skills.install("siemens-protocol-mcp", tmp_path)
-    assert first.status == "installed" and first.path == tmp_path / "siemens-protocol-mcp"
-    assert (first.path / "SKILL.md").read_bytes() == skills.files("siemens-protocol-mcp")[
-        "SKILL.md"
-    ]
-    assert skills.install("siemens-protocol-mcp", tmp_path).status == "unchanged"
+    first = skills.install("spt-mcp", tmp_path)
+    assert first.status == "installed" and first.path == tmp_path / "spt-mcp"
+    assert (first.path / "SKILL.md").read_bytes() == skills.files("spt-mcp")["SKILL.md"]
+    assert skills.install("spt-mcp", tmp_path).status == "unchanged"
 
 
 def test_a_differing_copy_is_kept_unless_forced(tmp_path: Path) -> None:
-    target = skills.install("siemens-protocol-mcp", tmp_path).path
+    target = skills.install("spt-mcp", tmp_path).path
     (target / "SKILL.md").write_text("edited", encoding="utf-8")
     (target / "notes.md").write_text("mine", encoding="utf-8")
     with pytest.raises(FileExistsError, match="--force"):
-        skills.install("siemens-protocol-mcp", tmp_path)
+        skills.install("spt-mcp", tmp_path)
     assert (target / "SKILL.md").read_text(encoding="utf-8") == "edited"
 
-    assert skills.install("siemens-protocol-mcp", tmp_path, force=True).status == "updated"
-    assert (target / "SKILL.md").read_bytes() == skills.files("siemens-protocol-mcp")["SKILL.md"]
+    assert skills.install("spt-mcp", tmp_path, force=True).status == "updated"
+    assert (target / "SKILL.md").read_bytes() == skills.files("spt-mcp")["SKILL.md"]
     assert (target / "notes.md").read_text(encoding="utf-8") == "mine"
 
 
 def test_an_unknown_or_escaping_name_is_refused(tmp_path: Path) -> None:
-    for name in ("nope", "../siemens-protocol", "__pycache__"):
+    for name in ("nope", "../spt", "__pycache__"):
         with pytest.raises(ValueError, match="no skill named"):
             skills.install(name, tmp_path)
     assert list(tmp_path.iterdir()) == []
 
 
 def test_a_directory_in_the_way_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "siemens-protocol" / "SKILL.md").mkdir(parents=True)
+    (tmp_path / "spt" / "SKILL.md").mkdir(parents=True)
     with pytest.raises(FileExistsError, match="is a directory"):
-        skills.install("siemens-protocol", tmp_path, force=True)
+        skills.install("spt", tmp_path, force=True)
 
 
 def test_the_user_skills_directory_is_the_default() -> None:
@@ -126,10 +124,10 @@ def test_cli_installs_every_skill_into_the_project(
     assert installed == skills.available()
     assert capsys.readouterr().out.count("installed: ") == 2
 
-    assert main(["skill", "install", "--project", "nope", "siemens-protocol"]) == 1
+    assert main(["skill", "install", "--project", "nope", "spt"]) == 1
     captured = capsys.readouterr()
     assert "no skill named 'nope'" in captured.err
-    assert "unchanged: siemens-protocol ->" in captured.out
+    assert "unchanged: spt ->" in captured.out
 
 
 def test_cli_lists_the_skills(capsys: pytest.CaptureFixture) -> None:

@@ -1024,7 +1024,7 @@ def create_server(
     hidden = {"<output>": output, "<staging>": staging} if output and staging else {}
     inputs = Inputs(roots, hidden)
     reviews: dict[str, Review] = {}
-    server = FastMCP("siemens-protocol", instructions=INSTRUCTIONS)
+    server = FastMCP("spt", instructions=INSTRUCTIONS)
 
     def tool(*, read_only: bool = True) -> Callable[[Callable], Callable]:
         """Register a handler with its docstring summary as the description.
