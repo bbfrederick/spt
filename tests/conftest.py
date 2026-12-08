@@ -12,6 +12,7 @@ from typing import Callable
 
 import pytest
 
+import sharding
 from siemens_protocol.pipeline import ParseResult
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -320,3 +321,42 @@ def find_exar(name: str) -> str:
         if os.path.basename(path) == name:
             return path
     pytest.skip(f"{name} is not among the available .exar1 archives")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add ``--shard I/N``, which CI uses to split the suite across jobs.
+
+    Parameters
+    ----------
+    parser : pytest.Parser
+        pytest's option parser.
+    """
+    parser.addoption(
+        "--shard",
+        default=None,
+        metavar="I/N",
+        help="run only shard I of N (round-robin over sorted test ids); see tests/sharding.py",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Deselect every test outside the requested ``--shard``.
+
+    Parameters
+    ----------
+    config : pytest.Config
+        The session's configuration.
+    items : list[pytest.Item]
+        Collected tests, edited in place.
+    """
+    spec = config.getoption("--shard")
+    if spec is None:
+        return
+
+    try:
+        index, count = sharding.parse(spec)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    keep = set(sharding.select([item.nodeid for item in items], index, count))
+    config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in keep])
+    items[:] = [item for item in items if item.nodeid in keep]
