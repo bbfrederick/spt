@@ -8,13 +8,30 @@ on:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    name: >-
+      ${{ matrix.os }} / Python ${{ matrix.python }}${{ matrix.shards > 1
+      && format(' / shard {0} of {1}', matrix.shard, matrix.shards) || '' }}
     runs-on: ${{ matrix.os }}
+    # macOS jobs are stopped at fifteen minutes and the suite takes about
+    # twenty-one there, so macOS runs it as three shards of ~7 minutes each
+    # (`pytest --shard I/N`, tests/sharding.py). Linux and Windows finish in
+    # sixteen to twenty-four and have not been stopped, so they stay whole.
+    # The `macos-guards` job below re-checks the guarded suites over all
+    # three shards' reports, since no one shard runs all of them.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.14"]
+        shard: [1]
+        shards: [1]
+        include:
+          - { os: macos-latest, python: "3.10", shard: 1, shards: 3 }
+          - { os: macos-latest, python: "3.10", shard: 2, shards: 3 }
+          - { os: macos-latest, python: "3.10", shard: 3, shards: 3 }
+          - { os: macos-latest, python: "3.14", shard: 1, shards: 3 }
+          - { os: macos-latest, python: "3.14", shard: 2, shards: 3 }
+          - { os: macos-latest, python: "3.14", shard: 3, shards: 3 }
 
     steps:
       # setuptools-scm derives the version from the tag history, and the
@@ -125,57 +142,64 @@ jobs:
       # files, carrying the two corpus sweeps, ran twice per job: 835 s
       # serially in the guard and again here. That was 46% of the job.
       - name: Test
-        run: python -m pytest -q -n auto --junit-xml=results.xml
+        run: >-
+          python -m pytest -q -n auto --junit-xml=results.xml
+          --shard ${{ matrix.shard }}/${{ matrix.shards }}
 
       # The other half of each guard above: a skip reads like a pass, so the
       # suites that skip themselves when something is missing must be shown
       # to have actually run. The report is written by the xdist *controller*
       # and aggregates the workers, so it carries per-test skip status that
       # interleaved stdout cannot -- which is what lets the runs above go.
-      # It is also stricter than the greps it replaces: those asked whether
-      # a file's output held the word "skipped" anywhere, this names the
-      # tests that must have run and counts them.
+      # tests/ci_guards.py names the tests that must have run and counts them.
+      # A shard runs only part of each guarded suite, so a sharded job hands
+      # its report to `macos-guards` instead of checking it alone.
       - name: The guarded suites must have run, not skipped
-        shell: bash
-        run: |
-          python -c "
-          import sys
-          import xml.etree.ElementTree as ET
+        if: matrix.shards == 1
+        run: python tests/ci_guards.py --expect 1 results.xml
 
-          GUARDS = {
-              'OCR': (lambda c, n: c == 'tests.test_pipeline' and n.startswith('test_ocr_'),
-                      'tesseract was not usable'),
-              'front end': (lambda c, n: c == 'tests.test_frontend',
-                            'app.js was never executed'),
-              '.exar1': (lambda c, n: c in ('tests.test_exar', 'tests.test_exar_patch'),
-                         'the archives were not usable'),
-          }
-          root = ET.parse('results.xml').getroot()
-          suite = root.find('testsuite') if root.tag == 'testsuites' else root
-          cases = [(tc.get('classname') or '', tc.get('name') or '',
-                    tc.find('skipped') is not None)
-                   for tc in suite.iter('testcase')]
-
-          bad = False
-          for label, (match, why) in GUARDS.items():
-              mine = [(n, sk) for c, n, sk in cases if match(c, n)]
-              ran = [n for n, sk in mine if not sk]
-              skipped = [n for n, sk in mine if sk]
-              print(f'{label}: {len(ran)} ran, {len(skipped)} skipped')
-              if not mine:
-                  print(f'::error::no {label} tests were collected at all')
-                  bad = True
-              elif skipped:
-                  print(f'::error::{len(skipped)} {label} tests skipped, so {why}: {skipped[:5]}')
-                  bad = True
-          sys.exit(1 if bad else 0)
-          "
+      - name: Keep this shard's report for the guard job
+        if: matrix.shards > 1
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.shard }}
+          path: results.xml
+          if-no-files-found: error
 
       # Proves the human-readable report survives a redirected stream, which
       # on Windows is where the legacy code page bites and a console does not.
       - name: Report to a redirected stream
         shell: bash
         run: spt list examples/XA60/R01_Mindfulness.pdf > report.txt
+
+  # The guards over a sharded run: each guarded suite is dealt across the
+  # shards, so only the union of their reports says whether it ran. --expect
+  # refuses a set missing a shard, whose share would otherwise vanish quietly.
+  # always() so a failing shard still gets its guards checked, and a missing
+  # report is then reported as missing rather than the job being skipped.
+  macos-guards:
+    name: macos-latest / Python ${{ matrix.python }} / guarded suites ran
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: results-macos-latest-${{ matrix.python }}-*
+          path: reports
+      - name: The guarded suites must have run, not skipped
+        shell: bash
+        run: |
+          shopt -s nullglob
+          python tests/ci_guards.py --expect 3 reports/*/results.xml
 
   wheel:
     name: build a platform-independent wheel

@@ -99,6 +99,14 @@ must not be inferred from offline tests or the historical return files.
   tests skip while 10 pure-unit ones still pass, which reads like a pass --
   so CI asserts both that discovery found something and that nothing skipped,
   the same two-halves guard the OCR and front-end suites have.
+- **macOS CI runs the suite as three shards** (`pytest --shard I/N`,
+  `tests/sharding.py`), because macOS jobs are stopped at 15 minutes and the
+  suite takes ~21 there. The split is round-robin over sorted node ids, so a
+  corpus sweep's cases are dealt across shards rather than landing on one.
+  That breaks the "ran, not skipped" guard per job -- no shard runs every
+  guarded suite -- so each shard uploads its junit report and `macos-guards`
+  runs `tests/ci_guards.py --expect 3` over the union. `--expect` is what
+  stops a shard that never reported from silently dropping its share.
 - `SIEMENS_PROTOCOL_REGEN=1 .venv/bin/python -m pytest tests/test_golden.py` — regenerate snapshots
 - `pythonpath = ["tests"]` in pyproject lets tests import `conftest` helpers directly
 - Verify layout changes with the token-conservation test in `tests/test_pipeline.py`:
