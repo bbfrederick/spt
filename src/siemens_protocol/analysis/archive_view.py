@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import Any, Mapping
+from typing import Any, Collection, Mapping
 
 from .. import model, paths, timing
 from ..exar import ascconv, inspect
@@ -376,6 +376,46 @@ def scan_from_step(
     )
 
 
+def identity_of(step: Step, index: int) -> dict[str, Any]:
+    """The header and sequence provenance a fully decoded scan would report.
+
+    Identification needs the reconstructed cards and nothing beyond them:
+    the MGH navigators are named by labels only the cards carry, so a
+    Preview-only scan identifies them as a generic site-installed sequence
+    with no vendor, and a vendor filter built on that would drop every one.
+    The rest of the full decode -- the ASCCONV assignments no card states --
+    is the expensive part and identification never reads it, which is what
+    lets a search reject a scan on its sequence before paying for it.
+
+    Parameters
+    ----------
+    step : Step
+        The step to identify.
+    index : int
+        Its zero-based position among the scans of its program.
+
+    Returns
+    -------
+    dict
+        ``header`` and ``provenance``, spelled as
+        :meth:`~siemens_protocol.model.Scan.to_dict` spells them.
+    """
+    sections: "OrderedDict[str, OrderedDict[str, str]]" = OrderedDict()
+    if step.runs_a_protocol:
+        preview = legible_preview(step.protocol)
+        sections["Preview"] = preview
+        sections.update(card_view(step.protocol, preview))
+    scan = model.Scan(
+        index=index,
+        name=step.name,
+        path="",
+        header=header_of(step),
+        source="exar1",
+        stored_sections=sections,
+    ).to_dict(include_flat=False)
+    return {"header": scan["header"], "provenance": scan["provenance"]}
+
+
 def step_document(
     step: Step,
     index: int,
@@ -576,7 +616,12 @@ def describe(
     return out
 
 
-def protocol_from_archive(archive: Archive, program: Program, source: str) -> "model.Protocol":
+def protocol_from_archive(
+    archive: Archive,
+    program: Program,
+    source: str,
+    decode: Collection[int] | None = None,
+) -> "model.Protocol":
     """One program of an archive, as a :class:`~siemens_protocol.model.Protocol`.
 
     Only the steps that run a protocol become scans, because that is what a
@@ -593,6 +638,10 @@ def protocol_from_archive(archive: Archive, program: Program, source: str) -> "m
         The program to render.
     source : str
         Path to report as the document's origin.
+    decode : Collection of int or None, optional
+        Scan positions (zero-based, counting only steps that run a
+        protocol) to give their full parameters; every other scan carries
+        its header and Preview alone. Default ``None`` decodes every scan.
 
     Returns
     -------
@@ -616,8 +665,10 @@ def protocol_from_archive(archive: Archive, program: Program, source: str) -> "m
             protocol.pauses.append(model.Pause(before=len(protocol.scans), name=step.name))
         if not step.runs_a_protocol:
             continue
-        positions.setdefault(step.instance.object_id, len(protocol.scans))
-        protocol.scans.append(scan_from_step(step, len(protocol.scans), folder, parameters=True))
+        index = len(protocol.scans)
+        positions.setdefault(step.instance.object_id, index)
+        full = decode is None or index in decode
+        protocol.scans.append(scan_from_step(step, index, folder, parameters=full))
     protocol.links = scan_links(program, positions)
     return protocol
 
@@ -671,6 +722,7 @@ def as_protocol(
     *,
     catalog: Catalog | None = None,
     include_flat: bool = True,
+    decode: Collection[int] | None = None,
 ) -> dict[str, Any]:
     """One program in the shape a parsed PDF has.
 
@@ -688,6 +740,9 @@ def as_protocol(
     include_flat : bool, optional
         Whether each scan carries the flattened per-key view. Default
         ``True``.
+    decode : Collection of int or None, optional
+        Scan positions to give their full parameters; see
+        :func:`protocol_from_archive`. Default ``None`` decodes every scan.
 
     Returns
     -------
@@ -695,6 +750,6 @@ def as_protocol(
         A document the listing, the sequence report, the policy checker and
         the comparison all accept.
     """
-    return protocol_from_archive(archive, program, source).to_dict(
+    return protocol_from_archive(archive, program, source, decode).to_dict(
         include_flat=include_flat, catalog=catalog
     )

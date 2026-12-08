@@ -196,6 +196,13 @@ must not be inferred from offline tests or the historical return files.
   edit mutates the archive it is given. `Archive.programs` rebuilds every
   program's running order per access (2.2 s on the whole-scanner export), so
   `Inputs.programs` keeps the rows beside the archive they came from.
+- **A search is run once and paged from memory.** `search_scans` keeps the
+  unpaged result in `Inputs.searched`, keyed on the query, its options and
+  every input file's path, mtime and size, so a rewritten file searches
+  again. Before this each page re-ran the whole search -- ten 30 s searches
+  to page a thousand matches out of a whole-scanner export. The cached result
+  is shared and never edited, which is safe only because every result leaves
+  through `Inputs.clean`, which rebuilds every dict and list.
 - **`page` applies to one list.** `page_report` pages the chosen
   `collection` and bounds the rest at `SIDE_LIMIT`; one window over every
   list made a page of scans silently page away the warnings beside it.

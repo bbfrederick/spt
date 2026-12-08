@@ -29,7 +29,10 @@ handle, independent of what any particular assignment means.
 
 from __future__ import annotations
 
+import functools
 import re
+from types import MappingProxyType
+from typing import Mapping
 
 from .archive import Protocol
 
@@ -184,11 +187,53 @@ def read_ascconv(text: str, key: str) -> str | None:
         The literal as written, or ``None`` when the block has no such
         assignment.
     """
+    return ascconv_assignments(text).get(key)
+
+
+#: Protocols whose ASCCONV block is kept parsed. A scan's decode reads a few
+#: hundred keys from one protocol before moving to the next, so a small window
+#: is all locality needs; each entry holds one XProtocol text and its table.
+ASSIGNMENT_CACHE_SIZE = 64
+
+
+@functools.lru_cache(maxsize=ASSIGNMENT_CACHE_SIZE)
+def ascconv_assignments(text: str) -> Mapping[str, str]:
+    """Every assignment in a protocol's ASCCONV block, parsed once per text.
+
+    Decoding one scan reads a few hundred keys, and each used to scan the
+    whole block with its own pattern -- about 1.9 million scans to search a
+    5000-scan export. The text is the cache key, which is what makes caching
+    safe: a ``str`` cannot change, and every edit (:func:`write_ascconv`,
+    :func:`insert_ascconv`) returns a new one, so no reader can be handed a
+    table for text it no longer holds. Python keeps a string's hash on the
+    object, so repeated lookups with the same text cost nothing to key.
+
+    The reading rules are the ones the per-key pattern applied: the search
+    runs from the ``BEGIN`` marker to just before ``END``; a key is the text
+    before a line's first ``=``, less surrounding spaces and tabs; the literal
+    is the rest, less spaces and tabs at either end -- a ``\r`` stays, since
+    the pattern's ``$`` sat before ``\n``; and the first assignment of a key
+    wins.
+
+    Parameters
+    ----------
+    text : str
+        The XProtocol text.
+
+    Returns
+    -------
+    Mapping of str to str
+        Key to literal as written. Read-only, because every caller shares it.
+    """
     start, end = ascconv_bounds(text)
-    if start < 0:
-        return None
-    found = _assignment(key).search(text, start, end)
-    return found.group("value") if found else None
+    table: dict[str, str] = {}
+    if start >= 0:
+        for line in text[start:end].split("\n"):
+            key, equals, literal = line.partition("=")
+            key = key.strip(" \t")
+            if equals and key:
+                table.setdefault(key, literal.strip(" \t"))
+    return MappingProxyType(table)
 
 
 def write_ascconv(text: str, key: str, literal: str) -> str:

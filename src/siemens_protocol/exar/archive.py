@@ -278,6 +278,11 @@ class Protocol:
 
     instance: Instance
     document: dict[str, Any]
+    #: The ``Preview`` dict last built from, and what was built. Not compared:
+    #: two protocols holding equal documents are equal whatever they cached.
+    _preview: tuple[Any, Mapping[str, "PreviewEntry"]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     @property
     def xprotocol(self) -> str:
@@ -295,17 +300,61 @@ class Protocol:
         return self.document.get("Data", "")
 
     @property
-    def preview(self) -> dict[str, PreviewEntry]:
-        """Return the ``Preview`` map as typed entries.
+    def preview(self) -> Mapping[str, PreviewEntry]:
+        """Return the ``Preview`` map as typed entries, built once per document.
+
+        Decoding one scan reads this a few hundred times, and rebuilding it
+        each time cost a quarter of a whole-export search. It is rebuilt
+        whenever ``document`` or its ``Preview`` is a different object, which
+        is how every edit arrives: ``patch_document`` and the probe
+        builder copy before writing, and :meth:`Archive.replace_content`
+        stores a new document. An entry edited *in place* in a live document
+        would not be seen; nothing does that, and the map is read-only so a
+        caller cannot do it through here.
+
+        Returns
+        -------
+        Mapping of str to PreviewEntry
+            Keyed by preview path, read-only. Newtonsoft's ``$id``
+            bookkeeping key is dropped.
+        """
+        source = self.document.get("Preview", {})
+        if self._preview is not None and self._preview[0] is source:
+            return self._preview[1]
+        built = MappingProxyType(self._build_preview(source))
+        self._preview = (source, built)
+        return built
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The state to copy or pickle, without the ``preview`` cache.
+
+        The cache is not state, and its read-only map can be neither
+        deep-copied nor pickled, so a copy starts empty and rebuilds it on
+        first use from the document it was copied with.
+
+        Returns
+        -------
+        dict
+            The instance's fields, with the cache cleared.
+        """
+        return {**self.__dict__, "_preview": None}
+
+    @staticmethod
+    def _build_preview(source: Mapping[str, Any]) -> dict[str, PreviewEntry]:
+        """Type a raw ``Preview`` dict's entries.
+
+        Parameters
+        ----------
+        source : Mapping of str to Any
+            The document's ``Preview`` value.
 
         Returns
         -------
         dict of str to PreviewEntry
-            Keyed by preview path. Newtonsoft's ``$id`` bookkeeping key is
-            dropped.
+            Keyed by preview path, without ``$id`` or malformed entries.
         """
         entries: dict[str, PreviewEntry] = {}
-        for path, raw in self.document.get("Preview", {}).items():
+        for path, raw in source.items():
             if path == "$id" or not isinstance(raw, dict):
                 continue
             entries[path] = PreviewEntry(

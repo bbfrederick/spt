@@ -64,6 +64,10 @@ SIDE_LIMIT = 100
 # takes seconds to read, which is the cost paging used to pay on every call.
 ARCHIVE_CACHE = 2
 DOCUMENT_CACHE = 8
+# Finished searches kept whole, so paging one reads a window of a stored result
+# instead of searching again: a whole-scanner archive takes ~30 s per search,
+# and a thousand matches at a hundred a page used to cost ten of them.
+SEARCH_CACHE = 8
 CHOICE_LIMIT = 20
 
 T = TypeVar("T")
@@ -436,6 +440,7 @@ class Inputs:
         self.redactions = {**roots, **(hidden or {})}
         self._archives: OrderedDict[tuple, Archive] = OrderedDict()
         self._documents: OrderedDict[tuple, dict] = OrderedDict()
+        self._searches: OrderedDict[tuple, dict] = OrderedDict()
         self._rows: dict[int, tuple[Archive, list]] = {}
 
     def resolve(self, ref: FileRef, suffixes: set[str] = INPUT_SUFFIXES) -> Path:
@@ -575,6 +580,31 @@ class Inputs:
         """
         stat = path.stat()
         return (str(path), stat.st_mtime_ns, stat.st_size)
+
+    def searched(self, key: tuple, files: list[Path], search: Callable[[], dict]) -> dict:
+        """Return a finished search, running it only when nothing it read has changed.
+
+        The key carries every input file's path, modification time and size,
+        so a rewritten or replaced file runs the search again. The result is
+        shared and must not be edited: tools return it through
+        :meth:`clean`, which rebuilds every dict and list.
+
+        Parameters
+        ----------
+        key : tuple
+            Everything else the result depends on -- the query and options.
+        files : list of Path
+            The resolved files the search reads.
+        search : callable
+            Produces the unpaged result on a miss.
+
+        Returns
+        -------
+        dict
+            The unpaged result.
+        """
+        identity = (key, tuple(self._identity(path) for path in files))
+        return self._remember(self._searches, identity, SEARCH_CACHE, search)
 
     def archive(self, ref: FileRef) -> Archive:
         """Read an archive for inspection, reusing a recent read.
@@ -1345,19 +1375,24 @@ def create_server(
         """
 
         def search() -> dict:
-            """Resolve the files and run the search."""
-            selection = to_query(query)
+            """Resolve the files, then page a search reused across pages."""
             found, errors = [], []
             for ref in files:
                 try:
                     found.append(inputs.resolve(ref))
                 except ToolError as exc:
                     errors.append({"source_file": f"{ref.root}/{ref.path}", "error": str(exc)})
-            report = search_files(
-                found, selection, release=release, include_unknown=include_unknown
+            asked = query.model_dump(mode="json") if query is not None else None
+            key = ("search_scans", json.dumps(asked, sort_keys=True), release, include_unknown)
+            report = inputs.searched(
+                key,
+                found,
+                lambda: search_files(
+                    found, to_query(query), release=release, include_unknown=include_unknown
+                ).to_dict(),
             )
             return page_report(
-                {**report.to_dict(), "errors": errors + report.errors},
+                {**report, "errors": errors + report["errors"]},
                 page,
                 collection,
                 "matches",

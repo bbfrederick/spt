@@ -731,3 +731,61 @@ def test_the_parameters_view_filters_by_section_and_name(tmp_path: Path) -> None
             )
 
     anyio.run(check)
+
+
+@requires_exar
+def test_paging_a_search_runs_it_once_until_its_inputs_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each page used to re-run the whole search: ten pages, ten 30 s searches.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        A root holding a private copy of a corpus archive.
+    monkeypatch : pytest.MonkeyPatch
+        Counts calls to the search behind ``search_scans``.
+
+    Returns
+    -------
+    None
+    """
+    from siemens_protocol import mcp_server
+
+    shutil.copy(find_exar("copyparametertest.exar1"), tmp_path / "a.exar1")
+    runs = []
+    real = mcp_server.search_files
+
+    def counting(*args, **kwargs):
+        runs.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_server, "search_files", counting)
+    server = mcp_server.create_server({"data": tmp_path})
+    request = {"files": [{"root": "data", "path": "a.exar1"}], "query": {"vendor": "re:CMRR"}}
+
+    async def search(page: dict, **changes) -> dict:
+        _, result = await server.call_tool("search_scans", {**request, **changes, "page": page})
+        return result
+
+    async def check():
+        whole = await search({"limit": 100})
+        total = whole["matches"]["total"]
+        assert 4 < total <= 100 and len(runs) == 1
+        pages, offset = [], 0
+        while offset is not None:
+            result = await search({"offset": offset, "limit": 4})
+            pages += result["matches"]["items"]
+            result["matches"]["items"].clear()  # a caller's edit must not reach the cache
+            offset = result["matches"]["next_offset"]
+        assert pages == whole["matches"]["items"] and len(runs) == 1
+        await search({"limit": 4}, include_unknown=True)
+        assert len(runs) == 2
+        await search({"limit": 4}, query={"vendor": "re:MGH"})
+        assert len(runs) == 3
+        stat = (tmp_path / "a.exar1").stat()
+        os.utime(tmp_path / "a.exar1", ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        again = await search({"limit": 100})
+        assert again == whole and len(runs) == 4
+
+    anyio.run(check)

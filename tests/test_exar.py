@@ -9,9 +9,11 @@ mistake in any of them produces plausible output rather than an error.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
 import pathlib
+import pickle
 import re
 import sqlite3
 
@@ -1573,3 +1575,127 @@ def test_the_instance_indexes_follow_a_changed_instance_set() -> None:
     loaded.instances = {extra.id: extra}
     assert set(loaded.by_element) == {"new-element"}
     assert set(loaded.by_object) == {extra.object_id}
+
+
+#: A synthetic ASCCONV block exercising every reading rule ``read_ascconv``
+#: had as a regex: first assignment wins, ``=`` may appear in a value,
+#: trailing spaces and tabs are not part of a literal but a ``\r`` is (the
+#: pattern's ``$`` sits before ``\n``), and nothing outside the block counts.
+SYNTHETIC_XPROTOCOL = (
+    "alTR[0] = 111\n<XProtocol> {}\n### ASCCONV BEGIN object=MrProtDataImpl ###\n"
+    "alTR[0]\t = \t650000\n"
+    "alTR[0] = 999\n"
+    'tProtocolName  =  "a = b"  \t\n'
+    "  lAverages = 2\r\n"
+    "sWipMemBlock.alFree[0]\t=\t4609\n"
+    "### ASCCONV END ###\nlRepetitions = 7\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("alTR[0]", "650000"),
+        ("tProtocolName", '"a = b"'),
+        ("lAverages", "2\r"),
+        ("sWipMemBlock.alFree[0]", "4609"),
+        ("lRepetitions", None),
+        ("alTE[0]", None),
+    ],
+)
+def test_read_ascconv_keeps_the_assignment_reading_rules(key: str, expected: str | None) -> None:
+    """Pin what a literal is, independently of how the block is searched.
+
+    Parameters
+    ----------
+    key : str
+        Assignment to read.
+    expected : str or None
+        The literal the console wrote, or ``None`` for no assignment.
+
+    Returns
+    -------
+    None
+    """
+    assert ascconv.read_ascconv(SYNTHETIC_XPROTOCOL, key) == expected
+    assert ascconv.read_ascconv("no block here\nalTR[0] = 1\n", key) is None
+
+
+def test_read_ascconv_parses_a_protocol_once_for_any_number_of_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scan reads hundreds of keys; the block must be scanned once, not per key.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Counts calls to the block locator every parse goes through.
+
+    Returns
+    -------
+    None
+    """
+    step = next(
+        s for s in archive.read(find_exar("Potpourri_P1.exar1")).steps if s.runs_a_protocol
+    )
+    text = step.protocol.xprotocol
+    keys = list(inspect.ascconv_table(text))[:300]
+    expected = {key: ascconv.read_ascconv(text, key) for key in keys}
+    assert all(value is not None for value in expected.values())
+    calls = []
+    real = ascconv.ascconv_bounds
+
+    def counting(source: str) -> tuple[int, int]:
+        """Record one scan of a block and delegate.
+
+        Parameters
+        ----------
+        source : str
+            The XProtocol text.
+
+        Returns
+        -------
+        tuple of int
+            The real bounds.
+        """
+        calls.append(source)
+        return real(source)
+
+    monkeypatch.setattr(ascconv, "ascconv_bounds", counting)
+    fresh = text[:-1] + text[-1]  # an equal string that is a distinct object
+    assert fresh is not text
+    assert {key: ascconv.read_ascconv(fresh, key) for key in keys} == expected
+    assert len(calls) <= 1
+    edited = ascconv.write_ascconv(text, "alTR[0]", "123456")
+    assert ascconv.read_ascconv(edited, "alTR[0]") == "123456"
+
+
+def test_a_protocol_builds_its_preview_once_until_it_is_replaced() -> None:
+    """``preview`` is read about 370 times per scan; build it once, never stale.
+
+    Returns
+    -------
+    None
+    """
+    step = next(
+        s for s in archive.read(find_exar("Potpourri_P1.exar1")).steps if s.runs_a_protocol
+    )
+    protocol = step.protocol
+    first = protocol.preview
+    assert protocol.preview is first
+    with pytest.raises(TypeError):
+        first["sub.0.msr.tr.0"] = None  # type: ignore[index]
+    # The cache is not state: a copy or a pickle round trip must still work
+    # after the map was built, and rebuild it rather than share it. The pickle
+    # only ever holds the bytes this test just produced, never outside data.
+    for twin in (copy.deepcopy(protocol), pickle.loads(pickle.dumps(protocol))):
+        assert twin == protocol and twin.preview == first and twin.preview is not first
+    replaced = {
+        path: dict(raw) if isinstance(raw, dict) else raw
+        for path, raw in protocol.document["Preview"].items()
+    }
+    replaced["sub.0.msr.tr.0"]["Value"] = 1234.0
+    protocol.document = {**protocol.document, "Preview": replaced}
+    assert protocol.preview["sub.0.msr.tr.0"].value == 1234.0
+    assert first["sub.0.msr.tr.0"].value != 1234.0
+    assert protocol == archive.Protocol(protocol.instance, protocol.document)
