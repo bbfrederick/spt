@@ -140,6 +140,15 @@ class Mapping:
         the phase FOV, and writing the printed number over it puts a figure
         there the console did not choose. Such a mapping decodes on a card
         and is invisible to the writer.
+    refusal : str
+        Why a read-only mapping is never written, for one whose reason is not
+        that the console derives it. The two are refused alike and must be
+        reported differently: a derived value follows its inputs, so declining
+        to write it is the right answer and :attr:`Manifest.complete` does not
+        count it against a run, while a value nothing recomputes is simply left
+        as it was, so a request to change it is a shortfall. Empty means the
+        derived reason; only meaningful with :attr:`read_only`, and it must not
+        contain :attr:`Manifest.DERIVED_REASON`.
     bit : int or None
         Position of this parameter's flag within ``ascconv_key``, for a
         checkbox packed into a shared word. Writing one is a read-modify-write
@@ -185,6 +194,7 @@ class Mapping:
     choices: tuple[tuple[str, int], ...] = ()
     absent_choice: str | None = None
     read_only: bool = False
+    refusal: str = ""
     bit: int | None = None
     builds: tuple[str, ...] = ()
     when: tuple[str, str] | None = None
@@ -1242,6 +1252,41 @@ MAPPINGS: tuple[Mapping, ...] = (
         ascconv_key="sSpecPara.lFinalMatrixSizePhase",
         evidence=(
             "corpus correlation over 23 paired scans, put to the protocols' owner as a derivation and confirmed by him. The key's own name does not echo the label, which is why the automatic harvest declined it: the interpolated phase matrix, on the scans that have one"
+        ),
+    ),
+    # Read-only for a different reason from the four above: those are derived
+    # by the console, and nothing derives this one. The console's own edits
+    # move this field alone, so it is a parameter in its own right -- but it is
+    # constrained by the slice count, which the writer does not check, and both
+    # probes that wrote it were reverted. Reading it needs none of that.
+    Mapping(
+        label="Multi-band accel. factor",
+        read_only=True,
+        refusal=(
+            "is read from a protocol and not written to one: the sequence reverted "
+            "both probe writes, each of a factor the slice count was not a multiple "
+            "of, and the writer does not check that constraint"
+        ),
+        ascconv_key="sWipMemBlock.alFree[13]",
+        sequences=("cmrr_mbep2d_bold", "cmrr_mbep2d_se", "cmrr_mbep2d_diff"),
+        builds=(CMRR_R017,),
+        evidence=(
+            "controlled edit, and corpus agreement; added read-only at the protocols' "
+            "owner's request (2026-12-09). Three console-authored option copies "
+            "(paramcheck geomopts G15, routineopts R13, systemandphysioopts S24) each "
+            "print the factor 4 -> 5 against their baseline, and in all three this is "
+            "the only ASCCONV field that moved. Over every archive with its printout "
+            "beside it the stored value equals the printed factor on 231 of 232 R017 "
+            "scans -- 120 BOLD, 43 SE, 68 of 69 diffusion -- at five distinct values "
+            "(1, 3, 4, 6, 8), the element never absent; the one miss is "
+            "T10_Force_equal_slice_timing_True in CMRR_optionscan_P1_loadtest, which "
+            "KNOWN_FLAG_DISAGREEMENTS already pins for printing something other than "
+            "what it stores. Not written: probe run 2 wrote 8 -> 6 and probe run 3 "
+            "8 -> 7 into a 64-slice donor and both came back reverted, where the "
+            "console's own 4 -> 5 edits were on 60-slice baselines. A factor dividing "
+            "the slice count fits all five observations and is not established. "
+            "Gated to R017 because a sWipMemBlock index can be renumbered between "
+            "CMRR releases and only that build was compared"
         ),
     ),
     Mapping(
@@ -3121,6 +3166,7 @@ CARDS: dict[str, tuple[str, ...]] = {
     "Measurements": ("Contrast - Dynamic", "BOLD", "Inline - Subtraction"),
     "Moco ref. image": ("Sequence - Special",),
     "Multi-Slice Mode": ("Geometry - Common",),
+    "Multi-band accel. factor": ("Routine", "Geometry - Common", "Physio - Signal"),
     "Multiple Series": ("Contrast - Dynamic",),
     "Nav. location": ("Sequence - Special",),
     "Normalize": ("Resolution - Filter",),
@@ -3557,8 +3603,9 @@ def resolve(protocol: Protocol, name: str) -> tuple[Mapping | None, str]:
     """
     wanted = name.strip().casefold()
     # Read-only mappings are out of scope here by construction: this is the
-    # lookup the writer uses, and a derived parameter is one the console
-    # recomputes from its inputs. `display` consults MAPPINGS directly and
+    # lookup the writer uses, and a read-only parameter is one the console
+    # recomputes from its inputs, or one whose writes are not characterized.
+    # `display` consults MAPPINGS directly and
     # so still decodes them.
     # A mapping with no ASCCONV key decodes and cannot be written: this
     # format keeps a value in two places, and patching the preview alone
@@ -3603,8 +3650,20 @@ def resolve(protocol: Protocol, name: str) -> tuple[Mapping | None, str]:
             "protocol and not written to one; the console composes it from several "
             "fields and keeps the composite in its own summary",
         )
-    derived = [m for m in MAPPINGS if m.read_only and m.label.strip().casefold() == wanted]
-    if derived:
+    # Scoped like everything else: a read-only mapping for one sequence says
+    # nothing about another that prints the same label, which falls through
+    # to the sequence and build reasons below instead.
+    read_only = [
+        m
+        for m in MAPPINGS
+        if m.read_only and m.label.strip().casefold() == wanted and applies_to(m, protocol)
+    ]
+    stated = [m.refusal for m in read_only if m.refusal]
+    if stated:
+        # Deliberately not DERIVED_REASON: nothing recomputes this value, so a
+        # request to change it is a shortfall the manifest must not hide.
+        return (None, f"{name!r} {stated[0]}")
+    if read_only:
         # Named for what it is, rather than falling through to the build-gate
         # reason below, which would blame a sequence build for a parameter
         # that no build would let anyone write.

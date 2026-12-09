@@ -17,6 +17,7 @@ actually changed.
 from __future__ import annotations
 
 import collections
+import copy
 import json
 import math
 import os
@@ -1214,6 +1215,12 @@ def test_every_mapping_records_how_it_was_established() -> None:
         # reaching into it must say which sequences it is true of.
         if "sWipMemBlock" in mapping.ascconv_key:
             assert mapping.is_sequence_specific, f"{mapping.label} must name its sequences"
+        # A stated refusal only means something for a mapping that refuses,
+        # and it must not read as derived, or Manifest.complete would count a
+        # request it left undone as the right answer.
+        if mapping.refusal:
+            assert mapping.read_only, f"{mapping.label} states a refusal but is writable"
+            assert mappings.Manifest.DERIVED_REASON not in mapping.refusal, mapping.label
 
 
 def test_no_two_mappings_claim_the_same_ascconv_key() -> None:
@@ -1330,6 +1337,12 @@ def test_every_build_gated_mapping_still_applies_across_the_corpus() -> None:
                 continue
             for mapping in gated:
                 if ascconv.sequence_of(step.protocol) not in mapping.sequences:
+                    continue
+                if mapping.read_only:
+                    # Never written, so the gate's job is to let it decode.
+                    shown = mappings.display(mapping, step.protocol)
+                    assert shown is not None, f"{step.name}: {mapping.label} no longer decodes"
+                    checked += 1
                     continue
                 found, why = mappings.resolve(step.protocol, mapping.label)
                 assert found is mapping, f"{step.name}: {mapping.label} refused -- {why}"
@@ -1552,7 +1565,8 @@ def test_every_derived_option_replays_into_the_console_result() -> None:
     baseline and a copy per option, so applying the copy's printed value to
     the baseline should produce that copy's protocol -- every field, not just
     the one aimed at. A mapping with the wrong scale, the wrong spelling or a
-    missing second location fails here.
+    missing second location fails here. A read-only mapping is never
+    replayed; its copy is decoded instead and must show the printed change.
 
     Returns
     -------
@@ -1560,6 +1574,7 @@ def test_every_derived_option_replays_into_the_console_result() -> None:
     """
     labels = {m.label for m in mappings.MAPPINGS}
     replayed, refused, differing = 0, [], []
+    read_back = 0
     unclaimed: set[str] = set()
     contributing = 0
     for archive_path, pdf_path in PARAMCHECK_PAIRS:
@@ -1583,6 +1598,20 @@ def test_every_derived_option_replays_into_the_console_result() -> None:
             if label not in labels:
                 continue
             value = build.printed_value(printed_now.get(label))
+            reader = [
+                m
+                for m in mappings.MAPPINGS
+                if m.label == label and m.read_only and mappings.applies_to(m, base)
+            ]
+            if reader:
+                # Never written, so the console's edit is checked from the read
+                # side instead: the copy it wrote must decode to what it printed,
+                # and to something the baseline did not hold.
+                shown = mappings.display(reader[0], pairs[index][1].protocol)
+                assert shown is not None and shown != mappings.display(reader[0], base)
+                assert build.agrees_at_printed_precision(str(value), float(shown)), label
+                read_back += 1
+                continue
             document, applied, skipped = mappings.patch_document(base, {label: value})
             if skipped:
                 refused.append((label, skipped[0].reason))
@@ -1610,6 +1639,9 @@ def test_every_derived_option_replays_into_the_console_result() -> None:
                 differing.append((label, sorted(blamed)[:3]))
             unclaimed.update(diff - claimed)
     assert replayed > 25, f"only {replayed} options replayed; this proves little"
+    # The multiband factor's three console edits are this mapping's controlled
+    # evidence; losing them from the sweep would leave it resting on agreement.
+    assert read_back >= 3, f"only {read_back} read-only options checked against their edit"
     assert contributing >= 6, f"only {contributing} option scans had a usable baseline"
     assert not differing, f"replay wrote the wrong value into a mapped field: {differing}"
     # Whatever is left must be named, not merely counted, or the replay passes
@@ -2445,6 +2477,50 @@ def test_a_preview_only_mapping_decodes_but_is_never_written(
         chosen, reason = mappings.resolve(step.protocol, "1st Signal/Mode")
         assert chosen is None, "a preview-only mapping must never be handed to the writer"
         assert "not held by one ASCCONV assignment" in reason
+
+
+@requires_exar
+def test_the_multiband_factor_reads_and_a_request_to_change_it_is_a_shortfall() -> None:
+    """A read-only value nothing derives decodes, is refused, and the refusal counts.
+
+    ``sWipMemBlock.alFree[13]`` is what CMRR's card prints as the multiband
+    factor. It is read-only like the console-derived resolutions -- both
+    probe writes were reverted, and the writer does not check the slice-count
+    constraint that plausibly explains why -- but unlike them nothing
+    recomputes it, so a run asked to change it that changed nothing must not
+    report itself complete. The refusal reason is what ``Manifest.complete``
+    reads, so that is what this pins.
+
+    Scope is pinned too: on a build the mapping was not compared against it
+    neither decodes nor claims the label, since a CMRR release may renumber
+    the block.
+
+    Returns
+    -------
+    None
+    """
+    label = "Multi-band accel. factor"
+    archive = read(find_exar("Potpourri_P1.exar1"))
+    step = next(s for s in archive.steps if s.name == "Minn_CMRR_2.3mm_S8_rest_6min")
+    mapping = next(m for m in mappings.MAPPINGS if m.label == label)
+    assert mapping.read_only and mapping.refusal
+
+    assert mappings.display(mapping, step.protocol) == "8"
+    chosen, reason = mappings.resolve(step.protocol, label)
+    assert chosen is None and reason == f"{label!r} {mapping.refusal}"
+    assert mappings.Manifest.DERIVED_REASON not in reason
+
+    before = step.protocol.document
+    manifest = mappings.apply(archive, {step.name: {label: "6"}})
+    assert not manifest.applied and not manifest.derived and not manifest.complete
+    assert [one.label for one in manifest.skipped] == [label]
+    assert step.protocol.document is before, "a refused request must leave the protocol alone"
+
+    later = copy.deepcopy(step.protocol)
+    later.document["Data"] = later.xprotocol.replace("R017 nxva60a", "R999 nxva60a")
+    assert mappings.display(mapping, later) is None
+    _, elsewhere = mappings.resolve(later, label)
+    assert mapping.refusal not in elsewhere and "build" in elsewhere
 
 
 @requires_exar

@@ -63,6 +63,11 @@ def test_modification_support_obeys_mapping_build_and_read_only_gates(cmrr_scan:
     assert modification_support(changed, "TR")["modifiable"]
     derived = modification_support(cmrr_scan, "Scan Res. A >> P")
     assert not derived["modifiable"] and not derived["characterization_needed"]
+    owned = modification_support(cmrr_scan, "Multi-band accel. factor")
+    assert not owned["modifiable"] and not owned["characterization_needed"]
+    assert "slice count" in owned["reason"]
+    # Characterized for the build it was compared on, and for no other.
+    assert modification_support(changed, "Multi-band accel. factor")["characterization_needed"]
     absent = modification_support(cmrr_scan, "Uncharacterized control")
     assert not absent["modifiable"] and absent["characterization_needed"]
     raw = modification_support(cmrr_scan, "alTR[0]", raw=True)

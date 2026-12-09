@@ -2790,6 +2790,19 @@ that a `ConversionNeeded` protocol is stale rather than orphaned.
   one was refused again.** So a refusal generally means the sequence owns the
   field, not that the value was out of range, and the remedy is to stop
   asking rather than to ask more gently.
+
+  **The multiband factor is the counterexample, and "one step" is the wrong
+  axis for it.** `paramcheck`'s geomopts G15, routineopts R13 and
+  systemandphysioopts S24 are console edits of the factor 4 -> 5, and in all
+  three `sWipMemBlock.alFree[13]` is the *only* ASCCONV field that moved -- so
+  the console sets it alone and the sequence does not own it. Both refused
+  probes wrote into a 64-slice donor, and 6 and 7 divide 64 where 4 and 5
+  divide the option scans' 60. A one-step change can still leave a
+  discrete constraint's grid, so before closing a refusal as ownership, ask
+  whether the console's own edits ever move the field alone. It is mapped
+  `read_only` with a stated `refusal` (2026-12-09): the divisibility reading
+  fits all five observations and is not established, and the writer checks
+  no slice-count constraint.
 - **A field that prints nothing is a result, and across rounds 4 and 5 it is
   the *majority* result.** 98 of 373 probes were written, accepted, held
   their value, and moved not one printed parameter, against 174 that named a

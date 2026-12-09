@@ -125,8 +125,14 @@ def modification_support(
         }
     mapping, reason = mappings.resolve(protocol, label)
     if mapping is None:
+        # A read-only mapping is characterization already done -- but only for
+        # the sequences and builds it applies to; elsewhere the label is as
+        # unexamined as any other.
         derived = any(
-            m.label.casefold() == label.casefold() and m.read_only for m in mappings.MAPPINGS
+            m.label.casefold() == label.casefold()
+            and m.read_only
+            and mappings.applies_to(m, protocol)
+            for m in mappings.MAPPINGS
         )
         return {
             "status": "unsupported",
