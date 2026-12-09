@@ -68,10 +68,50 @@ def _pattern(text: str, value: str) -> bool:
     return text.casefold() == value.casefold()
 
 
+#: The vocabulary used when a caller gives none. One shared instance, so the
+#: memo :func:`canonical_parameter_name` keeps on it survives between calls.
+_GENERIC = Vocabulary("")
+
+
 def canonical_parameter_name(
     label: str, vocabulary: Vocabulary, aliases: Mapping[str, str]
 ) -> str:
     """Resolve a label through verified aliases and the release vocabulary.
+
+    Parameters
+    ----------
+    label : str
+        Recorded label or canonical parameter name.
+    vocabulary : Vocabulary
+        Release-specific label aliases.
+    aliases : Mapping
+        Caller-verified label aliases.
+
+    Returns
+    -------
+    str
+        Canonical parameter identity.
+
+    Notes
+    -----
+    Memoized on the vocabulary instance, keyed by the aliases, because a
+    search over a large archive asks this of every printed label of every
+    scan -- over a million calls for a few thousand distinct labels. The memo
+    lives beside the vocabulary's own normalized index and assumes, as that
+    index does, that a vocabulary is not edited after it is first consulted.
+    """
+    caller = tuple(sorted((k.casefold(), v) for k, v in aliases.items()))
+    memo = vocabulary._index_cache.setdefault(("canonical_parameter_name", caller), {})
+    known = memo.get(label)
+    if known is None:
+        known = memo[label] = _canonical_parameter_name(label, vocabulary, aliases)
+    return known
+
+
+def _canonical_parameter_name(
+    label: str, vocabulary: Vocabulary, aliases: Mapping[str, str]
+) -> str:
+    """Resolve one label, uncached; see :func:`canonical_parameter_name`.
 
     Parameters
     ----------
@@ -145,7 +185,7 @@ def parameter_reading(
     Reading
         All values and their state, labels and section evidence.
     """
-    vocabulary, aliases = vocabulary or Vocabulary(""), aliases or {}
+    vocabulary, aliases = vocabulary or _GENERIC, aliases or {}
     if label.startswith("raw:") and "raw_parameters" in scan:
         table = scan["raw_parameters"]
         key = label[4:]
@@ -672,6 +712,26 @@ class QueryReport:
             "warnings": self.warnings,
         }
 
+    def absorb(self, other: "QueryReport") -> None:
+        """Add another report's matches, counts, errors and warnings to this one.
+
+        Parameters
+        ----------
+        other : QueryReport
+            A report over further inputs, appended after this one's.
+
+        Returns
+        -------
+        None
+            Updates this report in place; warnings stay de-duplicated.
+        """
+        self.matches.extend(other.matches)
+        self.scanned += other.scanned
+        self.candidates += other.candidates
+        self.unknown += other.unknown
+        self.errors.extend(other.errors)
+        self.warnings = list(dict.fromkeys([*self.warnings, *other.warnings]))
+
 
 def search(
     protocols: Iterable[Mapping],
@@ -712,12 +772,8 @@ def search(
         report.warnings.extend(protocol.get("warnings", []))
         for position, scan in enumerate(protocol["scans"]):
             report.scanned += 1
-            context = _context(protocol, scan)
-            context["scan_index"] = scan.get("index", position)
-            if not _matches_hierarchy(query, context):
-                continue
-            context.update(_identity(scan))
-            if not _matches_identity(query, context):
+            context = selected(query, protocol, scan, position)
+            if context is None:
                 continue
             report.candidates += 1
             evidence: dict = {}
@@ -727,6 +783,40 @@ def search(
                 report.matches.append({**context, "matched": matched, "parameters": evidence})
     report.warnings = list(dict.fromkeys(report.warnings))
     return report
+
+
+def selected(query: Query, protocol: Mapping, scan: Mapping, position: int) -> dict | None:
+    """The scan's identity if the query's selectors keep it, else ``None``.
+
+    This is the whole of what decides a candidate before ``where`` is
+    evaluated, shared by :func:`search` and anything that must agree with it
+    on which scans a query reaches -- a prepared archive decodes detail for
+    exactly these scans, so a second copy of the rule could drift from it.
+
+    Parameters
+    ----------
+    query : Query
+        Hierarchy and identity selectors.
+    protocol : Mapping
+        The normalized document the scan belongs to.
+    scan : Mapping
+        The scan.
+    position : int
+        Its position in the document, used when it carries no index.
+
+    Returns
+    -------
+    dict or None
+        Source, hierarchy, path, index and sequence identity when selected.
+    """
+    context = _context(protocol, scan)
+    context["scan_index"] = scan.get("index", position)
+    if not _matches_hierarchy(query, context):
+        return None
+    context.update(_identity(scan))
+    if not _matches_identity(query, context):
+        return None
+    return context
 
 
 def _skeleton(source: str, program: str, folder: list[str], steps: list) -> dict:
@@ -955,12 +1045,7 @@ def search_files(
         except Exception as exc:  # keep batch searches going and expose every failed input
             report.errors.append({"source_file": path.as_posix(), "error": str(exc)})
             continue
-        report.matches.extend(partial.matches)
-        report.scanned += partial.scanned
-        report.candidates += partial.candidates
-        report.unknown += partial.unknown
-        report.warnings.extend(partial.warnings)
-    report.warnings = list(dict.fromkeys(report.warnings))
+        report.absorb(partial)
     return report
 
 

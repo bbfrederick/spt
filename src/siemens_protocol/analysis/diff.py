@@ -16,6 +16,7 @@ and a normalizer that manufactures agreement would defeat it.
 from __future__ import annotations
 
 import difflib
+import functools
 import json
 import re
 from dataclasses import dataclass, field
@@ -210,8 +211,13 @@ def base_key(key: str) -> str:
     return _REPEAT_RE.sub("", key)
 
 
+@functools.lru_cache(maxsize=65536)
 def normalize_key(key: str) -> str:
     """Reduce a key to a form comparable across releases.
+
+    Memoized: it is a pure function of its argument and the constant
+    abbreviation table, and a search calls it millions of times over the few
+    thousand labels a corpus actually prints.
 
     Case, punctuation and spacing are folded away, and the small confirmed
     abbreviation table is expanded. Anything beyond that is left alone, so a

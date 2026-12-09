@@ -789,3 +789,63 @@ def test_paging_a_search_runs_it_once_until_its_inputs_change(
         assert again == whole and len(runs) == 4
 
     anyio.run(check)
+
+
+@requires_exar
+def test_a_loaded_archive_is_summarized_and_searched_without_rereading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """load_archive counts the hierarchy, and later searches skip the file read.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        A root holding a private copy of a corpus archive.
+    monkeypatch : pytest.MonkeyPatch
+        Counts calls to the unprepared search.
+
+    Returns
+    -------
+    None
+    """
+    from siemens_protocol import mcp_server
+
+    shutil.copy(find_exar("copyparametertest.exar1"), tmp_path / "a.exar1")
+    runs = []
+    real = mcp_server.search_files
+    monkeypatch.setattr(
+        mcp_server, "search_files", lambda *a, **k: runs.append(1) or real(*a, **k)
+    )
+    server = mcp_server.create_server({"data": tmp_path})
+    file = {"root": "data", "path": "a.exar1"}
+    request = {
+        "files": [file],
+        "query": {"where": {"parameter": "tr", "op": ">=", "value": "1 ms"}},
+    }
+
+    async def check():
+        _, unloaded = await server.call_tool("search_scans", request)
+        assert len(runs) == 1
+        _, loaded = await server.call_tool("load_archive", {"file": file})
+        assert loaded["already_loaded"] is False
+        _, listing = await server.call_tool("inspect_archive", {"file": file})
+        assert loaded["programs"] == listing["programs"]["total"]
+        assert loaded["scans"] == sum(p["steps"] for p in listing["programs"]["items"]) - (
+            loaded["pauses"]
+        )
+        assert loaded["regions"] >= 1 and loaded["exams"] >= 1
+        assert loaded["by_region"]["total"] == loaded["regions"]
+        _, again = await server.call_tool("load_archive", {"file": file})
+        assert again["already_loaded"] is True
+        # A different query, so the finished-search cache cannot answer it.
+        _, fast = await server.call_tool("search_scans", {**request, "include_unknown": True})
+        assert len(runs) == 1
+        _, slow = await server.call_tool("search_scans", request)
+        assert slow == unloaded
+        stat = (tmp_path / "a.exar1").stat()
+        os.utime(tmp_path / "a.exar1", ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        _, rewritten = await server.call_tool("search_scans", request)
+        assert len(runs) == 2 and rewritten == unloaded  # a changed file is read afresh
+        assert fast["matches"]["total"] >= unloaded["matches"]["total"] > 0
+
+    anyio.run(check)

@@ -1,6 +1,6 @@
 ---
 name: spt-mcp
-description: Drive the spt MCP server (tools list_inputs, inspect_archive, inspect_protocol, search_scans, lookup_glossary, compare_protocols, compare_archives, check_protocol, validate_archive, compare_scanner_return, inspect_diffusion, review_archive_change, inspect_review, export_archive) to read, search, compare and edit Siemens MR protocols from PDF printouts and XA .exar1 archives. Use this whenever those tools are available and the user asks anything about a Siemens scanner protocol, scan parameters (TR, TE, FOV, slice thickness, multiband, PAT), what changed between two protocol exports, which scans use a sequence, a protocol rebuild after a software upgrade, or making an edited .exar1 to load on the scanner -- even if they never mention MCP.
+description: Drive the spt MCP server (tools list_inputs, inspect_archive, load_archive, inspect_protocol, search_scans, lookup_glossary, compare_protocols, compare_archives, check_protocol, validate_archive, compare_scanner_return, inspect_diffusion, review_archive_change, inspect_review, export_archive) to read, search, compare and edit Siemens MR protocols from PDF printouts and XA .exar1 archives. Use this whenever those tools are available and the user asks anything about a Siemens scanner protocol, scan parameters (TR, TE, FOV, slice thickness, multiband, PAT), what changed between two protocol exports, which scans use a sequence, a protocol rebuild after a software upgrade, or making an edited .exar1 to load on the scanner -- even if they never mention MCP.
 ---
 
 # Using the spt MCP server
@@ -88,6 +88,21 @@ BOLD scan, for example, the archive reads `SAR Assistant: 7100` and
   **archive**.
 
 The two usually share a stem (`Potpourri_P1.pdf` / `Potpourri_P1.exar1`).
+
+## Loading a large archive first
+
+`load_archive` decodes an archive once and keeps it, so later `search_scans`
+calls on that file take well under a second instead of tens of seconds. Call
+it when you expect more than one search of a large archive -- a
+whole-scanner export takes about a minute to load. Its result summarizes the
+file: how many regions, exams, programs, scans and pauses it holds, with a
+per-region breakdown, counted by the same rule the `region` and `exam` filters
+use. That makes it a good first call on an unfamiliar export.
+
+Loading changes speed, never results. A search that reads the printed-style
+cards is fastest; one naming a raw (`raw:`) or unlabelled ASCCONV key still
+rebuilds detail for the scans it selects, so narrow it with name filters. The
+server keeps two loaded archives and reloads one whose file has changed.
 
 ## Finding scans: queries
 
@@ -215,6 +230,7 @@ sequence recalculates what depends on it.
 
 ```text
 list_inputs                         -> pick the file references
+load_archive {file}                 -> what it holds; later searches are fast
 inspect_archive {file}              -> program paths
 inspect_protocol {protocol, view: "inventory"}         -> scans, pauses, links
 inspect_protocol {protocol + scan, view: "parameters",

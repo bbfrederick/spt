@@ -43,7 +43,18 @@ from .analysis.links import link_sets
 from .analysis.listing import build_listing
 from .analysis.policy import check_protocol as run_policy
 from .analysis.policy import load_policy
-from .analysis.query import OPS, STATES, All, AnyOf, Not, Predicate, Query, search_files
+from .analysis.prepared import PreparedArchive, prepare, search_prepared
+from .analysis.query import (
+    OPS,
+    STATES,
+    All,
+    AnyOf,
+    Not,
+    Predicate,
+    Query,
+    QueryReport,
+    search_files,
+)
 from .analysis.sequences import default_catalog, identify_protocol, summarize
 from .analysis.summary import build_summary
 from .analysis.vocabulary import load_vocabulary
@@ -68,6 +79,10 @@ DOCUMENT_CACHE = 8
 # instead of searching again: a whole-scanner archive takes ~30 s per search,
 # and a thousand matches at a hundred a page used to cost ten of them.
 SEARCH_CACHE = 8
+# Archives decoded by load_archive and kept for searching. Each holds its
+# archive (~0.7 GB in memory for a 63 MB export) plus ~0.3 GB of decoded
+# cards, so this is kept small; loading a third drops the least recent.
+PREPARED_CACHE = 2
 CHOICE_LIMIT = 20
 
 T = TypeVar("T")
@@ -90,7 +105,10 @@ Workflow: list_inputs gives file references {"root": ALIAS, "path": RELATIVE}.
 inspect_archive lists an archive's program paths; pass one as "program" in a
 protocol reference. inspect_protocol's inventory gives each scan's "index"
 (acquisition order) and, for archives, "step_index" (running order including
-pauses); select a scan with either.
+pauses); select a scan with either. Before several searches of one large
+archive, call load_archive on it: it decodes the file once (about a minute for
+a whole-scanner export), summarizes what it holds, and makes later searches of
+it near-instant. Results are the same whether or not it is loaded.
 
 Queries (search_scans, lookup_glossary, patch selections) take name filters --
 region, exam, protocol, scan, path, sequence, family, vendor -- matched
@@ -441,6 +459,7 @@ class Inputs:
         self._archives: OrderedDict[tuple, Archive] = OrderedDict()
         self._documents: OrderedDict[tuple, dict] = OrderedDict()
         self._searches: OrderedDict[tuple, dict] = OrderedDict()
+        self._prepared: OrderedDict[tuple, PreparedArchive] = OrderedDict()
         self._rows: dict[int, tuple[Archive, list]] = {}
 
     def resolve(self, ref: FileRef, suffixes: set[str] = INPUT_SUFFIXES) -> Path:
@@ -606,6 +625,50 @@ class Inputs:
         identity = (key, tuple(self._identity(path) for path in files))
         return self._remember(self._searches, identity, SEARCH_CACHE, search)
 
+    def load(self, ref: FileRef) -> tuple[PreparedArchive, bool]:
+        """Decode an archive for searching, or return the decoding already held.
+
+        Parameters
+        ----------
+        ref : FileRef
+            An ``.exar1`` reference.
+
+        Returns
+        -------
+        tuple
+            The prepared archive, and whether it was already loaded -- keyed
+            on path, modification time and size, so a rewritten file loads
+            afresh.
+        """
+        path = self.resolve(ref, {".exar1"})
+        key = self._identity(path)
+        held = key in self._prepared
+
+        def build() -> PreparedArchive:
+            """Decode every program of the archive."""
+            archive = self.archive(ref)
+            return prepare(archive, path.as_posix(), self.programs(archive))
+
+        return self._remember(self._prepared, key, PREPARED_CACHE, build), held
+
+    def loaded(self, path: Path) -> PreparedArchive | None:
+        """The prepared archive for a resolved file, if one is loaded and current.
+
+        Parameters
+        ----------
+        path : Path
+            A resolved input file.
+
+        Returns
+        -------
+        PreparedArchive or None
+            ``None`` unless :meth:`load` decoded this exact file.
+        """
+        prepared = self._prepared.get(self._identity(path))
+        if prepared is not None:
+            self._prepared.move_to_end(self._identity(path))
+        return prepared
+
     def archive(self, ref: FileRef) -> Archive:
         """Read an archive for inspection, reusing a recent read.
 
@@ -697,6 +760,54 @@ class Inputs:
         # Tools build new dicts from the document, but a shared object handed out
         # is one accidental assignment away from corrupting every later call.
         return copy.deepcopy(self._remember(self._documents, key, DOCUMENT_CACHE, load))
+
+
+def search_inputs(
+    found: list[Path],
+    query: Query,
+    loaded: Callable[[Path], PreparedArchive | None],
+    *,
+    release: str,
+    include_unknown: bool,
+) -> QueryReport:
+    """Search resolved files, using any that :func:`load_archive` has prepared.
+
+    With nothing loaded this is :func:`search_files` over the whole list,
+    exactly as before loading existed. Otherwise each file is searched on
+    its own, in order -- a loaded archive from its decoded cards, anything
+    else from disk -- and the reports are merged; the two routes give the
+    same result for an archive, only at different cost.
+
+    Parameters
+    ----------
+    found : list of Path
+        Resolved input files.
+    query : Query
+        The search.
+    loaded : callable
+        Returns a file's prepared archive, or ``None`` if it is not loaded.
+    release : str
+        PDF parser profile.
+    include_unknown : bool
+        Include undecidable scans.
+
+    Returns
+    -------
+    QueryReport
+        The merged report.
+    """
+    prepared = [loaded(path) for path in found]
+    if not any(prepared):
+        return search_files(found, query, release=release, include_unknown=include_unknown)
+    report = QueryReport()
+    for path, ready in zip(found, prepared):
+        if ready is not None:
+            report.absorb(search_prepared(ready, query, include_unknown=include_unknown))
+        else:
+            report.absorb(
+                search_files([path], query, release=release, include_unknown=include_unknown)
+            )
+    return report
 
 
 def program_rows(archive: Archive) -> list[tuple[tuple[str, ...], Program]]:
@@ -1223,6 +1334,55 @@ def create_server(
         return await execute(inspect_body)
 
     @tool()
+    async def load_archive(
+        file: FileRef,
+        collection: Collection = None,
+        page: PageArg = None,
+    ) -> dict[str, Any]:
+        """Decode an archive once so later search_scans calls on it run fast.
+
+        Loading a whole-scanner export takes about a minute; afterwards a
+        search of it that reads the printed-style cards takes well under a
+        second instead of tens of seconds, and one that reads raw or
+        unlabelled ASCCONV keys rebuilds only the scans it selects. Results
+        are identical either way. Kept until the file changes or two other
+        archives are loaded. Returns what the file holds, by the levels the
+        search filters use. Lists: by_region (default).
+
+        Parameters
+        ----------
+        file : FileRef
+            An ``.exar1`` archive.
+        collection : str or None
+            ``by_region``.
+        page : Page or None
+            Window onto that list.
+
+        Returns
+        -------
+        dict
+            Region, exam, program, scan and pause counts, a per-region
+            breakdown, whether the archive was already loaded, and the
+            seconds this call took.
+        """
+
+        def load_body() -> dict:
+            """Load the archive and summarize it."""
+            started = time.monotonic()
+            prepared, held = inputs.load(file)
+            report = {
+                "file": f"{file.root}/{file.path}",
+                "already_loaded": held,
+                "seconds": round(time.monotonic() - started, 1),
+                "baseline": prepared.archive.baseline,
+                "major_version": prepared.archive.major_version,
+                **prepared.summary,
+            }
+            return page_report(report, page, collection, "by_region")
+
+        return await execute(load_body)
+
+    @tool()
     async def inspect_protocol(
         protocol: ProtocolRef,
         view: Annotated[
@@ -1387,8 +1547,12 @@ def create_server(
             report = inputs.searched(
                 key,
                 found,
-                lambda: search_files(
-                    found, to_query(query), release=release, include_unknown=include_unknown
+                lambda: search_inputs(
+                    found,
+                    to_query(query),
+                    inputs.loaded,
+                    release=release,
+                    include_unknown=include_unknown,
                 ).to_dict(),
             )
             return page_report(
