@@ -12,12 +12,14 @@ jobs:
       ${{ matrix.os }} / Python ${{ matrix.python }}${{ matrix.shards > 1
       && format(' / shard {0} of {1}', matrix.shard, matrix.shards) || '' }}
     runs-on: ${{ matrix.os }}
-    # macOS jobs are stopped at fifteen minutes and the suite takes about
-    # twenty-one there, so macOS runs it as three shards of ~7 minutes each
-    # (`pytest --shard I/N`, tests/sharding.py). Linux and Windows finish in
-    # sixteen to twenty-four and have not been stopped, so they stay whole.
-    # The `macos-guards` job below re-checks the guarded suites over all
-    # three shards' reports, since no one shard runs all of them.
+    # macOS jobs are stopped at fifteen minutes, so macOS runs the suite as
+    # two shards (`pytest --shard I/N`, tests/sharding.py), about 7 minutes
+    # each. Not three: that is six macOS jobs at once, and every run on main
+    # with three lost exactly one shard that no runner ever picked up --
+    # consistent with a limit of five concurrent macOS jobs. Linux and
+    # Windows have not been stopped, so they stay whole. The `macos-guards`
+    # job below re-checks the guarded suites over both shards' reports,
+    # since neither shard runs all of them.
     strategy:
       fail-fast: false
       matrix:
@@ -26,12 +28,10 @@ jobs:
         shard: [1]
         shards: [1]
         include:
-          - { os: macos-latest, python: "3.10", shard: 1, shards: 3 }
-          - { os: macos-latest, python: "3.10", shard: 2, shards: 3 }
-          - { os: macos-latest, python: "3.10", shard: 3, shards: 3 }
-          - { os: macos-latest, python: "3.14", shard: 1, shards: 3 }
-          - { os: macos-latest, python: "3.14", shard: 2, shards: 3 }
-          - { os: macos-latest, python: "3.14", shard: 3, shards: 3 }
+          - { os: macos-latest, python: "3.10", shard: 1, shards: 2 }
+          - { os: macos-latest, python: "3.10", shard: 2, shards: 2 }
+          - { os: macos-latest, python: "3.14", shard: 1, shards: 2 }
+          - { os: macos-latest, python: "3.14", shard: 2, shards: 2 }
 
     steps:
       # setuptools-scm derives the version from the tag history, and the
@@ -199,7 +199,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          python tests/ci_guards.py --expect 3 reports/*/results.xml
+          python tests/ci_guards.py --expect 2 reports/*/results.xml
 
   wheel:
     name: build a platform-independent wheel
