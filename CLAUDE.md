@@ -99,17 +99,19 @@ must not be inferred from offline tests or the historical return files.
   tests skip while 10 pure-unit ones still pass, which reads like a pass --
   so CI asserts both that discovery found something and that nothing skipped,
   the same two-halves guard the OCR and front-end suites have.
-- **macOS CI runs the suite as two shards** (`pytest --shard I/N`,
-  `tests/sharding.py`), because macOS jobs are stopped at 15 minutes and the
-  suite took ~21 there (~13 since the archive caching). It was three, and
-  every run on `main` lost exactly one of the six macOS jobs to "not acquired
-  by Runner" -- consistent with a five-concurrent-macOS-job limit -- so keep
-  shards times Pythons at five or fewer. The split is round-robin over sorted node ids, so a
-  corpus sweep's cases are dealt across shards rather than landing on one.
-  That breaks the "ran, not skipped" guard per job -- no shard runs every
-  guarded suite -- so each shard uploads its junit report and `macos-guards`
-  runs `tests/ci_guards.py --expect 2` over the union. `--expect` is what
-  stops a shard that never reported from silently dropping its share.
+- **macOS CI is not sharded, and the 15-minute limit is on the queue, not
+  the run.** A macOS arm64 job that waits about 15 minutes without a runner
+  is dropped -- "not acquired by Runner", zero steps run, shown as cancelled
+  at 15m0s. That was misread as a 15-minute *run* limit and the suite was
+  split into three shards, then two; unsharded macOS jobs had in fact run
+  21-24 minutes and passed, and every job that "stopped at 15 minutes" had
+  never started. Runners are often scarce enough to take one macOS job at a
+  time, so the queued jobs' run times must fit in that window, and **more
+  jobs makes it worse, not better.** Before blaming a timeout on the tests,
+  check whether any step ran. `pytest --shard I/N` (`tests/sharding.py`,
+  round-robin over sorted node ids) and `tests/ci_guards.py --expect N` stay
+  for a job that genuinely outgrows its runner; a sharded job has to pool
+  its junit reports for the guards, since no shard runs every guarded suite.
 - `SIEMENS_PROTOCOL_REGEN=1 .venv/bin/python -m pytest tests/test_golden.py` — regenerate snapshots
 - `pythonpath = ["tests"]` in pyproject lets tests import `conftest` helpers directly
 - Verify layout changes with the token-conservation test in `tests/test_pipeline.py`:
